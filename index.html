@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sawa سوا — Together</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤝</text></svg>">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800;900&display=swap');
+        :root {
+            --bg:#ffffff;--border:rgba(0,0,0,.10);--border2:rgba(0,0,0,.05);
+            --text:#0a0a0a;--text2:#1a1a1a;--text3:#444;
+            --bar:#1a1a1a;--bar-track:rgba(0,0,0,.1);
+            --dot-safe:#2e7d32;--dot-alert:#c62828;--dot-moving:#e65100;--dot-shelter:#5e35b1;
+        }
+        *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+        body{margin:0;background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+        .mono{font-family:'JetBrains Mono',monospace}
+        input,textarea,button,select{font-family:inherit;outline:none}
+        @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+        @keyframes slideIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+        @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+        @keyframes scroll{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+        .fade-up{animation:fadeUp .35s ease-out}.slide-in{animation:slideIn .3s ease-out}
+        ::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(0,0,0,.15);border-radius:8px}
+        .leaflet-container{background:var(--bg)!important;border-radius:12px}
+        .map-pin{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+        .slider-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+        .slider-row input[type=range]{flex:1;-webkit-appearance:none;height:4px;background:var(--bar-track);border-radius:2px;outline:none}
+        .slider-row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--bar);cursor:pointer}
+        .chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:20px;font-size:11px;border:1px solid var(--border);cursor:pointer;background:transparent;color:var(--text3)}
+        .chip.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+    </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useCallback,useMemo}=React;
+
+// ═══════════════════════════════════════════════════════════════
+// SUPABASE
+// ═══════════════════════════════════════════════════════════════
+const SUPABASE_URL='https://mmhtgqvpkyhcrujraduf.supabase.co';
+const SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1taHRncXZwa3loY3J1anJhZHVmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIzMzQzODAsImV4cCI6MjA4NzkxMDM4MH0.a-e4PYQx1cSAA95TclCXI6OsZXn8zmNlinxZEn5At-E';
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+// ═══════════════════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════════════════
+const ST={
+    safe:{label:'Safe',dot:'var(--dot-safe)',icon:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'},
+    sheltering:{label:'Shelter',dot:'var(--dot-shelter)',icon:'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0h4'},
+    need_help:{label:'Help',dot:'var(--dot-alert)',icon:'M12 9v2m0 4h.01M12 2L2 22h20L12 2z'},
+    evacuating:{label:'Moving',dot:'var(--dot-moving)',icon:'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'},
+    unknown:{label:'Unknown',dot:'var(--text3)',icon:'M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01'},
+};
+const MENTAL_LABELS=['Crisis','Struggling','Coping','Okay','Good'];
+const SUPPLY_LABELS=['None','Low','Some','Stocked','Full'];
+
+const EMBASSIES={
+    'Indian':{n:'Indian Embassy Abu Dhabi',p:'+971-2-449-2700',c:'+971-2-449-2700'},
+    'Pakistani':{n:'Pakistan Embassy',p:'+971-2-444-7800',c:'+971-50-614-3485'},
+    'British':{n:'UK Embassy',p:'+971-2-610-1100',c:'+44-20-7008-5000'},
+    'American':{n:'US Embassy',p:'+971-2-414-2200',c:'+1-202-501-4444'},
+    'Filipino':{n:'Philippine Consulate Dubai',p:'+971-4-220-7100',c:'+971-56-685-6476'},
+    'Bangladeshi':{n:'Bangladesh Embassy',p:'+971-2-634-5303',c:'+971-50-276-4828'},
+    'Egyptian':{n:'Egyptian Embassy',p:'+971-2-444-4488',c:'+971-50-487-0755'},
+    'Jordanian':{n:'Jordan Embassy',p:'+971-2-444-7100',c:'+971-2-444-7100'},
+    'Lebanese':{n:'Lebanon Embassy',p:'+971-2-444-7300',c:'+971-2-444-7300'},
+    'Canadian':{n:'Canada Embassy',p:'+971-2-694-0300',c:'+1-613-996-8885'},
+    'Australian':{n:'Australian Embassy',p:'+971-2-401-7500',c:'+61-2-6261-3305'},
+    'French':{n:'French Embassy',p:'+971-2-443-5100',c:'+33-1-43-17-53-53'},
+    'German':{n:'German Embassy',p:'+971-2-596-7700',c:'+49-30-5000-2000'},
+    'South African':{n:'South African Embassy',p:'+971-2-447-0706',c:'+27-12-351-1000'},
+    'Other':{n:'UAE Emergency',p:'999',c:'999'},
+};
+
+const EMERGENCY=[
+    {n:'UAE Emergency',p:'999'},{n:'Civil Defence',p:'997'},{n:'NCEMA Hotline',p:'800-2040'},
+    {n:'Ambulance',p:'998'},{n:'Abu Dhabi Police',p:'02-800-2626'},{n:'Dubai Police',p:'04-901'},
+];
+
+const SKILLS_LIST=['First Aid','Medical/Nursing','Arabic Speaker','Urdu/Hindi Speaker','Tagalog Speaker','Has Generator','Has Extra Water','Has Baby Supplies','Has Pet Supplies','Can Drive','Mechanic/Electrical','Childcare'];
+
+const NEWS_FALLBACK=[
+    {tag:'BREAKING',text:'UAE intercepts second wave of Iranian missiles over Abu Dhabi',time:'14:32'},
+    {tag:'UPDATE',text:'NCEMA: Residents advised to remain sheltered until further notice',time:'14:18'},
+    {tag:'INFO',text:'UAE airspace remains closed — all flights suspended',time:'13:55'},
+    {tag:'UPDATE',text:'Dubai Metro services suspended until further notice',time:'13:40'},
+    {tag:'INFO',text:'DEWA confirms no disruption to power or water supply',time:'13:22'},
+];
+
+// ═══════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════
+const genId=()=>'u'+Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-4);
+const genCode=()=>{const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let r='';for(let i=0;i<6;i++)r+=c[Math.floor(Math.random()*c.length)];return r;};
+function timeAgo(ts){if(!ts)return'Never';const s=Math.floor((Date.now()-ts)/1000);if(s<30)return'Now';if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h';return Math.floor(s/86400)+'d';}
+function playAlert(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=660;o.type='triangle';g.gain.setValueAtTime(.2,c.currentTime);g.gain.exponentialRampToValueAtTime(.01,c.currentTime+.8);o.start(c.currentTime);o.stop(c.currentTime+.8);}catch(e){}try{navigator.vibrate?.([150,80,150,80,300])}catch(e){}}
+const appUrl=()=>window.location.href.split('?')[0];
+
+// ═══════════════════════════════════════════════════════════════
+// BOTTOM SHEET — reusable
+// ═══════════════════════════════════════════════════════════════
+function Sheet({show,onClose,title,subtitle,children}){
+    if(!show)return null;
+    return(
+        <div style={{position:'fixed',inset:0,zIndex:100,display:'flex',alignItems:'flex-end',justifyContent:'center'}} onClick={onClose}>
+            <div style={{position:'absolute',inset:0,background:'rgba(0,0,0,.4)',backdropFilter:'blur(4px)'}}/>
+            <div style={{position:'relative',width:'100%',maxWidth:440,maxHeight:'85vh',background:'var(--bg)',borderRadius:'20px 20px 0 0',padding:24,borderTop:'1px solid var(--border)',overflowY:'auto'}} onClick={e=>e.stopPropagation()} className="fade-up">
+                <div style={{width:36,height:4,borderRadius:4,background:'rgba(0,0,0,.15)',margin:'0 auto 18px'}}/>
+                {title&&<h2 style={{fontSize:18,fontWeight:800,color:'var(--text)',marginBottom:4}}>{title}</h2>}
+                {subtitle&&<p style={{color:'var(--text2)',fontSize:12,marginBottom:18}}>{subtitle}</p>}
+                {children}
+            </div>
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// NEWS TICKER
+// ═══════════════════════════════════════════════════════════════
+function NewsTicker({alerts}){
+    const items=alerts.length>0?alerts:NEWS_FALLBACK;
+    const doubled=[...items,...items];
+    return(
+        <div style={{borderBottom:'1px solid var(--border)',padding:'8px 0',overflow:'hidden',whiteSpace:'nowrap'}}>
+            <div style={{display:'inline-flex',gap:40,animation:'scroll 40s linear infinite',paddingLeft:'100%'}}>
+                {doubled.map((a,i)=>(
+                    <span key={i} style={{fontSize:11,color:'var(--text2)'}}>
+                        <span className="mono" style={{fontWeight:700,marginRight:6}}>{a.tag}</span>{a.text}
+                        {a.time&&<span className="mono" style={{color:'var(--text3)',marginLeft:6}}>{a.time}</span>}
+                    </span>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ONBOARDING — enhanced with nationality, blood type, area
+// ═══════════════════════════════════════════════════════════════
+function OnboardScreen({onJoin}){
+    const [step,setStep]=useState(1);
+    const [name,setName]=useState(localStorage.getItem('sw_name')||'');
+    const [nationality,setNationality]=useState(localStorage.getItem('sw_nat')||'');
+    const [bloodType,setBloodType]=useState(localStorage.getItem('sw_blood')||'');
+    const [area,setArea]=useState(localStorage.getItem('sw_area')||'');
+    const [joining,setJoining]=useState(false);
+    const [err,setErr]=useState('');
+    const refCode=new URLSearchParams(window.location.search).get('ref')||'';
+
+    const go=async()=>{
+        if(step===1){
+            if(!name.trim()){setErr('Please enter your name');return;}
+            setErr('');setStep(2);return;
+        }
+        const n=name.trim();
+        setJoining(true);setErr('');
+        localStorage.setItem('sw_name',n);
+        if(nationality)localStorage.setItem('sw_nat',nationality);
+        if(bloodType)localStorage.setItem('sw_blood',bloodType);
+        if(area)localStorage.setItem('sw_area',area);
+        let uid=localStorage.getItem('sw_uid');
+        let code=localStorage.getItem('sw_code');
+        if(!uid){uid=genId();localStorage.setItem('sw_uid',uid);}
+        if(!code){code=genCode();localStorage.setItem('sw_code',code);}
+        // Try full upsert first, fall back to core-only if new columns don't exist yet
+        const fullPayload={uid,name:n,code,status:'unknown',last_checkin:Date.now(),online:true,nationality:nationality||null,blood_type:bloodType||null,area:area||null,mental:3,supplies:3,skills:[]};
+        const corePayload={uid,name:n,code,status:'unknown',last_checkin:Date.now(),online:true};
+        let res=await sb.from('users').upsert(fullPayload,{onConflict:'uid'});
+        if(res.error){console.warn('Full onboard upsert failed, trying core:',res.error.message);res=await sb.from('users').upsert(corePayload,{onConflict:'uid'});}
+        if(res.error){setErr('Could not connect — check internet');setJoining(false);return;}
+        if(refCode&&refCode!==code){
+            const {data:inviter}=await sb.from('users').select('uid,code').eq('code',refCode).single();
+            if(inviter){
+                await sb.from('friendships').upsert({user_code:code,friend_code:refCode},{onConflict:'user_code,friend_code'});
+                await sb.from('friendships').upsert({user_code:refCode,friend_code:code},{onConflict:'user_code,friend_code'});
+            }
+        }
+        setJoining(false);
+        onJoin(n,uid,code);
+    };
+
+    const inputStyle={width:'100%',background:'rgba(0,0,0,.06)',border:'1px solid var(--border)',borderRadius:10,padding:'14px 16px',color:'var(--text)',fontSize:16,fontWeight:600};
+    const selectStyle={...inputStyle,fontSize:14,fontWeight:500};
+
+    return(
+        <div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+            <div style={{width:'100%',maxWidth:400}} className="fade-up">
+                <div style={{textAlign:'center',marginBottom:30}}>
+                    <h1 style={{fontSize:40,fontWeight:900,color:'var(--text)',letterSpacing:'-2px'}}>sawa</h1>
+                    <p style={{color:'var(--text2)',marginTop:8,fontSize:15}}>Know your people are okay.</p>
+                    <p style={{color:'var(--text3)',marginTop:4,fontSize:12}}>Real-time safety check-ins during emergencies</p>
+                </div>
+                {refCode&&(
+                    <div style={{background:'rgba(0,0,0,.06)',border:'1px solid var(--border)',borderRadius:10,padding:'12px 16px',marginBottom:16,textAlign:'center'}}>
+                        <div style={{fontSize:12,color:'var(--text2)'}}>You were invited by a friend</div>
+                        <div className="mono" style={{fontSize:10,color:'var(--text3)',marginTop:2}}>Code: {refCode}</div>
+                    </div>
+                )}
+
+                {step===1&&(
+                    <div style={{padding:4}}>
+                        <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:8}}>Your Name</label>
+                        <input style={inputStyle} placeholder="Enter your name" value={name} onChange={e=>{setName(e.target.value);setErr('');}} onKeyDown={e=>e.key==='Enter'&&go()} autoFocus/>
+                        {err&&<p style={{color:'var(--dot-alert)',fontSize:12,marginTop:6}}>{err}</p>}
+                        <button onClick={go} style={{width:'100%',marginTop:16,background:'var(--text)',color:'var(--bg)',fontWeight:800,padding:'14px 0',borderRadius:10,border:'none',fontSize:15,cursor:'pointer'}}>
+                            Next
+                        </button>
+                    </div>
+                )}
+
+                {step===2&&(
+                    <div style={{padding:4}} className="fade-up">
+                        <p style={{fontSize:12,color:'var(--text3)',marginBottom:16}}>Optional but helps during emergencies — you can skip any field</p>
+
+                        <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6}}>Nationality</label>
+                        <select value={nationality} onChange={e=>setNationality(e.target.value)} style={selectStyle}>
+                            <option value="">Select...</option>
+                            {Object.keys(EMBASSIES).filter(k=>k!=='Other').map(k=><option key={k} value={k}>{k}</option>)}
+                            <option value="Other">Other</option>
+                        </select>
+
+                        <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6,marginTop:14}}>Blood Type</label>
+                        <select value={bloodType} onChange={e=>setBloodType(e.target.value)} style={selectStyle}>
+                            <option value="">Select...</option>
+                            {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(b=><option key={b} value={b}>{b}</option>)}
+                        </select>
+
+                        <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6,marginTop:14}}>Area / Building</label>
+                        <input style={inputStyle} placeholder="e.g. JLT, Marina, Downtown" value={area} onChange={e=>setArea(e.target.value)}/>
+
+                        {err&&<p style={{color:'var(--dot-alert)',fontSize:12,marginTop:6}}>{err}</p>}
+                        <button onClick={go} disabled={joining} style={{width:'100%',marginTop:16,background:'var(--text)',color:'var(--bg)',fontWeight:800,padding:'14px 0',borderRadius:10,border:'none',fontSize:15,cursor:'pointer',opacity:joining?.6:1}}>
+                            {joining?'Connecting...':'Get Started'}
+                        </button>
+                        <button onClick={()=>setStep(1)} style={{width:'100%',marginTop:8,background:'transparent',color:'var(--text3)',fontWeight:600,padding:'10px 0',borderRadius:10,border:'none',fontSize:13,cursor:'pointer'}}>
+                            Back
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ADD FRIEND SHEET
+// ═══════════════════════════════════════════════════════════════
+function AddFriendSheet({show,onClose,onAdd,myCode}){
+    const [fc,setFc]=useState('');
+    const [err,setErr]=useState('');
+    const [copied,setCopied]=useState(false);
+    const [adding,setAdding]=useState(false);
+    const shareLink=appUrl()+'?ref='+myCode;
+
+    const copyCode=async()=>{
+        const msg=`I'm on Sawa — check in so I know you're safe!\n\nJoin here: ${shareLink}`;
+        try{await navigator.share({title:'Sawa — Stay Connected',text:msg,url:shareLink})}
+        catch(e){navigator.clipboard?.writeText(msg);setCopied(true);setTimeout(()=>setCopied(false),2000);}
+    };
+    const addFriend=async()=>{
+        const c=fc.trim().toUpperCase();
+        if(c.length<4){setErr('Enter their code');return;}
+        if(c===myCode){setErr("That's your own code!");return;}
+        setAdding(true);
+        const ok=await onAdd(c);
+        setAdding(false);
+        if(ok){setFc('');onClose();}
+        else setErr('Code not found — they need to open the app first');
+    };
+    return(
+        <Sheet show={show} onClose={onClose} title="Add a Friend" subtitle="Share your invite link or enter their code.">
+            <div style={{background:'rgba(0,0,0,.05)',borderRadius:12,padding:14,border:'1px solid var(--border)',marginBottom:14}}>
+                <div className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,marginBottom:8}}>Your Invite Link</div>
+                <div style={{fontSize:11,color:'var(--text3)',wordBreak:'break-all',marginBottom:8}}>{shareLink}</div>
+                <button onClick={copyCode} style={{width:'100%',background:'var(--text)',color:'var(--bg)',border:'none',borderRadius:8,padding:'10px 14px',fontWeight:700,fontSize:13,cursor:'pointer'}}>
+                    {copied?'Copied ✓':'Share Invite Link'}
+                </button>
+            </div>
+            <div className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,marginBottom:8}}>Or Enter Their Code</div>
+            <div style={{display:'flex',gap:8}}>
+                <input style={{flex:1,background:'rgba(0,0,0,.05)',border:'1px solid var(--border)',borderRadius:10,padding:'12px 14px',color:'var(--text)',fontSize:18,fontWeight:700,letterSpacing:4,textAlign:'center',textTransform:'uppercase',fontFamily:'JetBrains Mono,monospace'}}
+                    placeholder="ABC123" value={fc} onChange={e=>{setFc(e.target.value.toUpperCase());setErr('');}} onKeyDown={e=>e.key==='Enter'&&addFriend()} maxLength={8}/>
+                <button onClick={addFriend} disabled={adding} style={{background:'var(--text)',color:'var(--bg)',border:'none',borderRadius:10,padding:'12px 18px',fontWeight:800,fontSize:14,cursor:'pointer',opacity:adding?.6:1}}>
+                    {adding?'...':'Add'}
+                </button>
+            </div>
+            {err&&<p style={{color:'var(--dot-alert)',fontSize:12,marginTop:6}}>{err}</p>}
+        </Sheet>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PROFILE SHEET — edit nationality, blood, area, skills
+// ═══════════════════════════════════════════════════════════════
+function ProfileSheet({show,onClose,myUid,profile,onSave}){
+    const [nat,setNat]=useState(profile.nationality||'');
+    const [blood,setBlood]=useState(profile.blood_type||'');
+    const [area,setArea]=useState(profile.area||'');
+    const [skills,setSkills]=useState(profile.skills||[]);
+    const [medNote,setMedNote]=useState(profile.medical_note||'');
+    const [saving,setSaving]=useState(false);
+
+    const toggleSkill=(s)=>setSkills(prev=>prev.includes(s)?prev.filter(x=>x!==s):[...prev,s]);
+
+    const save=async()=>{
+        setSaving(true);
+        const updates={nationality:nat||null,blood_type:blood||null,area:area||null,skills,medical_note:medNote||null};
+        const res=await sb.from('users').update(updates).eq('uid',myUid);
+        if(res.error){
+            // Columns may not exist yet — save what we can to localStorage
+            console.warn('Profile save partial — new columns may not exist yet:',res.error.message);
+        }
+        localStorage.setItem('sw_nat',nat);localStorage.setItem('sw_blood',blood);localStorage.setItem('sw_area',area);
+        onSave(updates);setSaving(false);onClose();
+    };
+    const inputStyle={width:'100%',background:'rgba(0,0,0,.06)',border:'1px solid var(--border)',borderRadius:10,padding:'12px 14px',color:'var(--text)',fontSize:14};
+
+    return(
+        <Sheet show={show} onClose={onClose} title="Your Profile" subtitle="Emergency info visible to your friends.">
+            <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6}}>Nationality</label>
+            <select value={nat} onChange={e=>setNat(e.target.value)} style={{...inputStyle,fontWeight:500}}>
+                <option value="">Select...</option>
+                {Object.keys(EMBASSIES).filter(k=>k!=='Other').map(k=><option key={k} value={k}>{k}</option>)}
+                <option value="Other">Other</option>
+            </select>
+
+            <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6,marginTop:12}}>Blood Type</label>
+            <select value={blood} onChange={e=>setBlood(e.target.value)} style={{...inputStyle,fontWeight:500}}>
+                <option value="">Select...</option>
+                {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(b=><option key={b} value={b}>{b}</option>)}
+            </select>
+
+            <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6,marginTop:12}}>Area / Building</label>
+            <input style={inputStyle} placeholder="e.g. JLT Cluster N, Marina Walk" value={area} onChange={e=>setArea(e.target.value)}/>
+
+            <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:6,marginTop:12}}>Medical Notes</label>
+            <textarea style={{...inputStyle,height:60,resize:'vertical'}} placeholder="Allergies, conditions, medications..." value={medNote} onChange={e=>setMedNote(e.target.value)}/>
+
+            <label className="mono" style={{fontSize:10,fontWeight:600,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,display:'block',marginBottom:8,marginTop:12}}>Skills & Resources</label>
+            <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+                {SKILLS_LIST.map(s=>(
+                    <button key={s} className={'chip'+(skills.includes(s)?' on':'')} onClick={()=>toggleSkill(s)}>{s}</button>
+                ))}
+            </div>
+
+            <button onClick={save} disabled={saving} style={{width:'100%',marginTop:18,background:'var(--text)',color:'var(--bg)',fontWeight:800,padding:'14px 0',borderRadius:10,border:'none',fontSize:15,cursor:'pointer',opacity:saving?.6:1}}>
+                {saving?'Saving...':'Save Profile'}
+            </button>
+        </Sheet>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RESOURCE BOARD — I have / I need
+// ═══════════════════════════════════════════════════════════════
+function ResourceBoard({myUid,myName,myCode,friendCodes}){
+    const [posts,setPosts]=useState([]);
+    const [showNew,setShowNew]=useState(false);
+    const [type,setType]=useState('have');
+    const [item,setItem]=useState('');
+    const [posting,setPosting]=useState(false);
+
+    useEffect(()=>{
+        const load=async()=>{
+            const codes=[myCode,...friendCodes];
+            const {data}=await sb.from('resources').select('*').in('user_code',codes).order('created_at',{ascending:false}).limit(50);
+            if(data)setPosts(data);
+        };
+        load();
+        const ch=sb.channel('resources-rt').on('postgres_changes',{event:'*',schema:'public',table:'resources'},()=>load()).subscribe();
+        return()=>{sb.removeChannel(ch);};
+    },[myCode,friendCodes]);
+
+    const post=async()=>{
+        if(!item.trim())return;
+        setPosting(true);
+        await sb.from('resources').insert({user_uid:myUid,user_name:myName,user_code:myCode,type,item:item.trim()});
+        setItem('');setShowNew(false);setPosting(false);
+    };
+
+    return(
+        <div>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}>
+                <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:2}}>Community Resources</div>
+                <button onClick={()=>setShowNew(!showNew)} style={{border:'1px solid var(--border)',borderRadius:6,padding:'5px 10px',fontSize:11,fontWeight:600,color:'var(--text2)',background:'transparent',cursor:'pointer'}}>
+                    + Post
+                </button>
+            </div>
+
+            {showNew&&(
+                <div style={{borderBottom:'1px solid var(--border)',paddingBottom:12,marginBottom:12}} className="fade-up">
+                    <div style={{display:'flex',gap:6,marginBottom:8}}>
+                        <button onClick={()=>setType('have')} className={'chip'+(type==='have'?' on':'')}>I Have</button>
+                        <button onClick={()=>setType('need')} className={'chip'+(type==='need'?' on':'')}>I Need</button>
+                    </div>
+                    <div style={{display:'flex',gap:8}}>
+                        <input style={{flex:1,background:'rgba(0,0,0,.05)',border:'1px solid var(--border)',borderRadius:8,padding:'10px 12px',fontSize:13,color:'var(--text)'}}
+                            placeholder={type==='have'?'e.g. Extra water, generator, baby formula':'e.g. Panadol, phone charger, pet food'} value={item} onChange={e=>setItem(e.target.value)} onKeyDown={e=>e.key==='Enter'&&post()}/>
+                        <button onClick={post} disabled={posting} style={{background:'var(--text)',color:'var(--bg)',border:'none',borderRadius:8,padding:'10px 14px',fontWeight:700,fontSize:12,cursor:'pointer'}}>Post</button>
+                    </div>
+                </div>
+            )}
+
+            {posts.length===0&&<p style={{color:'var(--text3)',fontSize:12,textAlign:'center',padding:20}}>No posts yet. Share what you have or need.</p>}
+            {posts.map(p=>(
+                <div key={p.id} style={{borderBottom:'1px solid var(--border)',padding:'10px 0'}}>
+                    <div style={{display:'flex',alignItems:'center',gap:6}}>
+                        <span className="mono" style={{fontSize:10,fontWeight:700,color:p.type==='have'?'var(--dot-safe)':'var(--dot-moving)'}}>{p.type==='have'?'HAS':'NEEDS'}</span>
+                        <span style={{fontSize:13,fontWeight:600,color:'var(--text)'}}>{p.item}</span>
+                    </div>
+                    <div style={{fontSize:11,color:'var(--text3)',marginTop:2}}>{p.user_name} · {timeAgo(new Date(p.created_at).getTime())}</div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PERSON ROW
+// ═══════════════════════════════════════════════════════════════
+function PersonRow({person,isYou,expanded,onToggle,onMessage}){
+    const s=ST[person.status]||ST.unknown;
+    const isAlert=person.status==='need_help';
+    const mental=person.mental||3;
+    const supplies=person.supplies||3;
+
+    return(
+        <div className="slide-in" style={{borderBottom:'1px solid var(--border)',paddingBottom:expanded?14:10,marginBottom:expanded?14:10}}>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',cursor:'pointer'}} onClick={onToggle}>
+                <div style={{display:'flex',alignItems:'center',gap:8}}>
+                    <div style={{width:8,height:8,borderRadius:'50%',background:s.dot,flexShrink:0}}/>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{opacity:.6}}><path d={s.icon}/></svg>
+                    <span style={{fontWeight:700,fontSize:15,color:'var(--text)'}}>{person.name}</span>
+                    {isYou&&<span className="mono" style={{fontSize:9,background:'rgba(0,0,0,.08)',color:'var(--text2)',padding:'2px 6px',borderRadius:4,fontWeight:700}}>YOU</span>}
+                    {person.blood_type&&<span className="mono" style={{fontSize:9,color:'var(--dot-alert)',fontWeight:600}}>{person.blood_type}</span>}
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:6}}>
+                    {person.area&&<span className="mono" style={{fontSize:9,color:'var(--text3)'}}>{person.area}</span>}
+                    <span className="mono" style={{fontSize:10,color:'var(--text3)'}}>{timeAgo(person.last_checkin)}</span>
+                </div>
+            </div>
+
+            {expanded&&(
+                <div style={{marginTop:10}}>
+                    {person.message&&<div style={{fontSize:12,color:'var(--text2)',marginBottom:8}}>{person.message}</div>}
+                    <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:6,marginBottom:8}}>
+                        <div>
+                            <div className="mono" style={{fontSize:8,color:'var(--text3)',marginBottom:3}}>SAFETY</div>
+                            <div style={{height:4,background:'var(--bar-track)',borderRadius:2}}>
+                                <div style={{width:(person.status==='safe'?90:person.status==='need_help'?15:60)+'%',height:'100%',background:'var(--bar)',borderRadius:2}}/>
+                            </div>
+                        </div>
+                        <div>
+                            <div className="mono" style={{fontSize:8,color:'var(--text3)',marginBottom:3}}>MENTAL · {MENTAL_LABELS[mental-1]||''}</div>
+                            <div style={{height:4,background:'var(--bar-track)',borderRadius:2}}>
+                                <div style={{width:(mental*20)+'%',height:'100%',background:'var(--bar)',borderRadius:2}}/>
+                            </div>
+                        </div>
+                        <div>
+                            <div className="mono" style={{fontSize:8,color:'var(--text3)',marginBottom:3}}>SUPPLIES · {SUPPLY_LABELS[supplies-1]||''}</div>
+                            <div style={{height:4,background:'var(--bar-track)',borderRadius:2}}>
+                                <div style={{width:(supplies*20)+'%',height:'100%',background:'var(--bar)',borderRadius:2}}/>
+                            </div>
+                        </div>
+                    </div>
+                    {person.skills&&person.skills.length>0&&(
+                        <div style={{display:'flex',flexWrap:'wrap',gap:4,marginBottom:8}}>
+                            {person.skills.map(sk=><span key={sk} className="mono" style={{fontSize:9,padding:'2px 6px',borderRadius:4,background:'rgba(0,0,0,.06)',color:'var(--text3)'}}>{sk}</span>)}
+                        </div>
+                    )}
+                    {!isYou&&(
+                        <div style={{display:'flex',gap:6}}>
+                            <div onClick={e=>{e.stopPropagation();onMessage&&onMessage(person.uid);}} style={{flex:1,textAlign:'center',padding:7,border:'1px solid var(--border)',borderRadius:6,fontSize:11,fontWeight:600,color:'var(--text2)',cursor:'pointer'}}>Message</div>
+                            <div style={{flex:1,textAlign:'center',padding:7,border:'1px solid var(--border)',borderRadius:6,fontSize:11,fontWeight:600,color:'var(--text2)',cursor:'pointer'}}>Locate</div>
+                            {isAlert&&<div style={{flex:1,textAlign:'center',padding:7,border:'1px solid var(--dot-alert)',borderRadius:6,fontSize:11,fontWeight:600,color:'var(--dot-alert)',cursor:'pointer'}}>SOS</div>}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {!expanded&&(
+                <div style={{display:'flex',gap:3,marginTop:5,marginLeft:16}}>
+                    <div style={{width:20,height:3,background:'var(--bar)',borderRadius:2,opacity:(person.status==='safe'||person.status==='sheltering')?.8:.3}}/>
+                    <div style={{width:20,height:3,background:'var(--bar)',borderRadius:2,opacity:mental>=3?.8:.3}}/>
+                    <div style={{width:20,height:3,background:'var(--bar)',borderRadius:2,opacity:supplies>=3?.8:.3}}/>
+                </div>
+            )}
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MAP
+// ═══════════════════════════════════════════════════════════════
+function MapTab({friends}){
+    const mapRef=useRef(null),inst=useRef(null),pins=useRef({});
+    useEffect(()=>{if(!mapRef.current||inst.current)return;inst.current=L.map(mapRef.current,{center:[25.2,55.27],zoom:11,zoomControl:false,attributionControl:false});L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18}).addTo(inst.current);L.control.zoom({position:'bottomright'}).addTo(inst.current);return()=>{inst.current?.remove();inst.current=null;};},[]);
+    useEffect(()=>{if(!inst.current)return;const map=inst.current;const ids=new Set();
+        friends.forEach(m=>{if(!m.lat||!m.lng)return;ids.add(m.uid);const s=ST[m.status]||ST.unknown;
+            const ic=L.divIcon({className:'',html:`<div class="map-pin" style="background:${s.dot};color:#fff;font-weight:700;font-size:12px">${m.name?.[0]||'?'}</div>`,iconSize:[36,36],iconAnchor:[18,18]});
+            if(pins.current[m.uid])pins.current[m.uid].setLatLng([m.lat,m.lng]).setIcon(ic);
+            else pins.current[m.uid]=L.marker([m.lat,m.lng],{icon:ic}).addTo(map).bindPopup(`<b>${m.name}</b><br>${m.area||''}`);});
+        Object.keys(pins.current).forEach(u=>{if(!ids.has(u)){map.removeLayer(pins.current[u]);delete pins.current[u];}});
+        const ll=friends.filter(m=>m.lat&&m.lng).map(m=>[m.lat,m.lng]);
+        if(ll.length>0)map.fitBounds(ll,{padding:[40,40],maxZoom:13});
+    },[friends]);
+    return <div ref={mapRef} style={{width:'100%',height:'calc(100vh - 160px)',minHeight:300,borderRadius:8,border:'1px solid var(--border)'}}/>;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CHAT — Direct Messages (1-to-1)
+// ═══════════════════════════════════════════════════════════════
+function ChatTab({myUid,myName,friends,initialChat}){
+    const [activeChat,setActiveChat]=useState(initialChat||null); // uid of person you're chatting with
+    const [msgs,setMsgs]=useState([]);
+    const [text,setText]=useState('');
+    const [previews,setPreviews]=useState({}); // {uid: {text, time, unread}}
+    const btmRef=useRef(null);
+
+    // Jump to DM when initialChat changes (e.g. from PersonRow "Message" button)
+    useEffect(()=>{
+        if(initialChat){setActiveChat(initialChat);setMsgs([]);}
+    },[initialChat]);
+
+    // Load conversation previews — single query instead of N queries
+    useEffect(()=>{
+        const loadPreviews=async()=>{
+            const {data}=await sb.from('messages')
+                .select('sender_uid,recipient_uid,text,created_at')
+                .or(`sender_uid.eq.${myUid},recipient_uid.eq.${myUid}`)
+                .order('created_at',{ascending:false}).limit(200);
+            if(!data)return;
+            const prev={};
+            data.forEach(m=>{
+                const otherUid=m.sender_uid===myUid?m.recipient_uid:m.sender_uid;
+                if(!otherUid||prev[otherUid])return; // already have latest for this person
+                prev[otherUid]={text:m.text,time:new Date(m.created_at).getTime(),fromMe:m.sender_uid===myUid};
+            });
+            setPreviews(prev);
+        };
+        if(friends.length>0)loadPreviews();
+    },[friends,myUid]);
+
+    // Load messages for active conversation
+    useEffect(()=>{
+        if(!activeChat)return;
+        const load=async()=>{
+            const {data}=await sb.from('messages').select('id,sender_uid,sender_name,recipient_uid,text,created_at')
+                .or(`and(sender_uid.eq.${myUid},recipient_uid.eq.${activeChat}),and(sender_uid.eq.${activeChat},recipient_uid.eq.${myUid})`)
+                .order('created_at',{ascending:true}).limit(100);
+            if(data)setMsgs(data);
+            setTimeout(()=>btmRef.current?.scrollIntoView({behavior:'smooth'}),100);
+        };
+        load();
+        const ch=sb.channel('dm-'+activeChat).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},p=>{
+            const m=p.new;
+            if((m.sender_uid===myUid&&m.recipient_uid===activeChat)||(m.sender_uid===activeChat&&m.recipient_uid===myUid)){
+                setMsgs(prev=>[...prev,m].slice(-100));
+                setTimeout(()=>btmRef.current?.scrollIntoView({behavior:'smooth'}),100);
+            }
+        }).subscribe();
+        return()=>{sb.removeChannel(ch);};
+    },[activeChat,myUid]);
+
+    const send=async()=>{
+        const t=text.trim();if(!t||!activeChat)return;
+        const activeFriend=friends.find(f=>f.uid===activeChat);
+        await sb.from('messages').insert({sender_uid:myUid,sender_name:myName,recipient_uid:activeChat,recipient_name:activeFriend?.name||'',text:t});
+        setText('');
+    };
+
+    const otherFriends=friends.filter(f=>f.uid!==myUid);
+    const activeFriend=friends.find(f=>f.uid===activeChat);
+
+    // ── CONVERSATION LIST ──
+    if(!activeChat){
+        return(
+            <div>
+                <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:2,padding:'4px 0 10px'}}>Messages</div>
+                {otherFriends.length===0&&<p style={{color:'var(--text3)',fontSize:12,textAlign:'center',padding:30}}>Add friends to start messaging</p>}
+                {otherFriends.map(f=>{
+                    const s=ST[f.status]||ST.unknown;
+                    const preview=previews[f.uid];
+                    return(
+                        <div key={f.uid} onClick={()=>{setActiveChat(f.uid);setMsgs([]);}} style={{display:'flex',alignItems:'center',gap:12,padding:'12px 0',borderBottom:'1px solid var(--border)',cursor:'pointer'}}>
+                            <div style={{width:36,height:36,borderRadius:'50%',background:'rgba(0,0,0,.08)',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:14,color:'var(--text)',flexShrink:0}}>
+                                {f.name?.[0]||'?'}
+                            </div>
+                            <div style={{flex:1,minWidth:0}}>
+                                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+                                    <div style={{display:'flex',alignItems:'center',gap:6}}>
+                                        <span style={{fontWeight:600,fontSize:14}}>{f.name}</span>
+                                        <div style={{width:6,height:6,borderRadius:'50%',background:s.dot}}/>
+                                    </div>
+                                    {preview&&<span className="mono" style={{fontSize:9,color:'var(--text3)'}}>{timeAgo(preview.time)}</span>}
+                                </div>
+                                <div style={{fontSize:12,color:'var(--text3)',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                                    {preview?(preview.fromMe?'You: ':'')+preview.text:(f.area||'Tap to message')}
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    }
+
+    // ── CONVERSATION VIEW ──
+    return(
+        <div style={{display:'flex',flexDirection:'column',height:'calc(100vh - 160px)'}}>
+            {/* Chat header with back button */}
+            <div style={{display:'flex',alignItems:'center',gap:10,paddingBottom:10,borderBottom:'1px solid var(--border)',marginBottom:8}}>
+                <button onClick={()=>{setActiveChat(null);setMsgs([]);}} style={{background:'transparent',border:'none',cursor:'pointer',padding:'4px 0',color:'var(--text)',fontSize:16,fontWeight:600}}>
+                    ←
+                </button>
+                <div style={{display:'flex',alignItems:'center',gap:8,flex:1}}>
+                    <div style={{width:30,height:30,borderRadius:'50%',background:'rgba(0,0,0,.08)',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,fontSize:13}}>
+                        {activeFriend?.name?.[0]||'?'}
+                    </div>
+                    <div>
+                        <div style={{fontWeight:700,fontSize:14}}>{activeFriend?.name||'...'}</div>
+                        <div style={{display:'flex',alignItems:'center',gap:4}}>
+                            <div style={{width:5,height:5,borderRadius:'50%',background:(ST[activeFriend?.status]||ST.unknown).dot}}/>
+                            <span className="mono" style={{fontSize:9,color:'var(--text3)'}}>{(ST[activeFriend?.status]||ST.unknown).label} · {activeFriend?.area||''}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Messages */}
+            <div style={{flex:1,overflowY:'auto',display:'flex',flexDirection:'column',gap:6}}>
+                {msgs.length===0&&<p style={{color:'var(--text3)',textAlign:'center',fontSize:12,marginTop:40}}>Start a conversation with {activeFriend?.name}</p>}
+                {msgs.map(m=>(
+                    <div key={m.id} style={{display:'flex',justifyContent:m.sender_uid===myUid?'flex-end':'flex-start'}}>
+                        <div style={{maxWidth:'80%',padding:'10px 14px',borderRadius:14,fontSize:13,lineHeight:1.4,
+                            ...(m.sender_uid===myUid?{background:'var(--text)',color:'var(--bg)',borderBottomRightRadius:4}:{background:'rgba(0,0,0,.08)',color:'var(--text)',borderBottomLeftRadius:4})}}>
+                            <div>{m.text}</div>
+                        </div>
+                    </div>
+                ))}
+                <div ref={btmRef}/>
+            </div>
+
+            {/* Input */}
+            <div style={{display:'flex',gap:8,padding:8,background:'rgba(0,0,0,.05)',borderRadius:10,border:'1px solid var(--border)',marginTop:8}}>
+                <input style={{flex:1,background:'transparent',border:'none',color:'var(--text)',padding:'10px 14px',fontSize:13}} placeholder={'Message '+( activeFriend?.name||'')+'...'} value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()}/>
+                <button onClick={send} style={{background:'var(--text)',color:'var(--bg)',border:'none',padding:'10px 16px',borderRadius:8,fontWeight:700,fontSize:13,cursor:'pointer'}}>Send</button>
+            </div>
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// GAME THEORY — STRATEGIC SCENARIOS
+// ═══════════════════════════════════════════════════════════════
+const SIDES={
+    iran:{name:'Iran',short:'IRN',color:'#2e7d32'},
+    uae:{name:'UAE / Coalition',short:'UAE',color:'#1a1a1a'},
+    us:{name:'United States',short:'USA',color:'#1565c0'},
+    saudi:{name:'Saudi Arabia',short:'KSA',color:'#006c35'},
+    israel:{name:'Israel',short:'ISR',color:'#1565c0'},
+    houthis:{name:'Houthi Forces',short:'HTH',color:'#c62828'},
+    russia:{name:'Russia',short:'RUS',color:'#c62828'},
+    china:{name:'China',short:'CHN',color:'#c62828'},
+};
+
+const SCENARIO_DATA=[
+    {
+        id:'s1',
+        title:'Escalation: Second Strike Wave',
+        risk:'high',
+        timeframe:'Next 24-48 hours',
+        summary:'Iran launches follow-up strikes targeting UAE energy infrastructure and desalination plants to pressure for US base withdrawal.',
+        nextMoves:[
+            {side:'iran',move:'Second missile barrage targeting Jebel Ali port and desalination facilities',prob:45,
+             thenResponses:[
+                {side:'us',move:'Retaliatory strikes on IRGC launch sites in southern Iran',prob:80},
+                {side:'uae',move:'Full civilian evacuation of coastal high-rises ordered',prob:90},
+                {side:'saudi',move:'Closes airspace, activates joint GCC defense pact',prob:75},
+            ]},
+            {side:'iran',move:'Cyber escalation targeting DEWA power grid and banking systems',prob:60,
+             thenResponses:[
+                {side:'uae',move:'Switches to isolated backup grid, ATMs go offline temporarily',prob:85},
+                {side:'us',move:'US Cyber Command launches offensive counter-operations',prob:70},
+            ]},
+            {side:'houthis',move:'Coordinated drone swarm from Yemen toward Abu Dhabi',prob:55,
+             thenResponses:[
+                {side:'uae',move:'THAAD and Patriot intercept, debris risk in Al Reem Island area',prob:85},
+                {side:'saudi',move:'Strikes Houthi launch sites along Saudi-Yemen border',prob:70},
+            ]},
+        ]
+    },
+    {
+        id:'s2',
+        title:'De-escalation: Ceasefire Negotiations',
+        risk:'medium',
+        timeframe:'Next 3-7 days',
+        summary:'International pressure forces both sides to the table. Oman and Qatar mediate backchannel talks while UN pushes for immediate ceasefire.',
+        nextMoves:[
+            {side:'us',move:'Proposes 72-hour ceasefire with mutual stand-down terms',prob:50,
+             thenResponses:[
+                {side:'iran',move:'Conditionally accepts if US freezes Gulf troop deployments',prob:40},
+                {side:'uae',move:'Accepts immediately, opens humanitarian corridors',prob:90},
+                {side:'russia',move:'Backs Iran position at UNSC, threatens veto on sanctions',prob:65},
+            ]},
+            {side:'iran',move:'Signals willingness to pause through Swiss backchannel',prob:35,
+             thenResponses:[
+                {side:'us',move:'Sends senior diplomat to Oman for secret talks',prob:75},
+                {side:'israel',move:'Objects to any deal that leaves Iran nuclear program intact',prob:80},
+            ]},
+            {side:'saudi',move:'MBS offers Riyadh as neutral ground for emergency summit',prob:40,
+             thenResponses:[
+                {side:'iran',move:'Declines Riyadh, proposes Muscat instead',prob:60},
+                {side:'us',move:'Supports any venue, pushes for 48hr timeline',prob:85},
+            ]},
+        ]
+    },
+    {
+        id:'s3',
+        title:'Widening Conflict: Regional Spillover',
+        risk:'high',
+        timeframe:'Next 1-2 weeks',
+        summary:'Conflict expands beyond UAE. Strait of Hormuz blockade threatens global oil supply. Israel drawn in through Iranian proxies.',
+        nextMoves:[
+            {side:'iran',move:'IRGC Navy mines approaches to Strait of Hormuz',prob:30,
+             thenResponses:[
+                {side:'us',move:'US Navy begins mine-clearing ops, carrier group enforces passage',prob:90},
+                {side:'china',move:'Demands freedom of navigation, deploys naval escort for tankers',prob:50},
+                {side:'saudi',move:'Oil prices spike to $200+, emergency OPEC session called',prob:95},
+            ]},
+            {side:'houthis',move:'Attacks on Saudi Aramco facilities in Eastern Province',prob:35,
+             thenResponses:[
+                {side:'saudi',move:'Full military mobilization, ground offensive into northern Yemen',prob:60},
+                {side:'us',move:'Provides ISR and logistics support to Saudi operations',prob:75},
+            ]},
+            {side:'israel',move:'Pre-emptive strikes on Hezbollah infrastructure in Lebanon',prob:25,
+             thenResponses:[
+                {side:'iran',move:'Activates full proxy network across Iraq, Syria, Lebanon',prob:80},
+                {side:'us',move:'Urges Israeli restraint, threatens to withhold intelligence sharing',prob:55},
+            ]},
+        ]
+    },
+    {
+        id:'s4',
+        title:'Humanitarian Crisis: Mass Evacuation',
+        risk:'medium',
+        timeframe:'Next 48-72 hours',
+        summary:'Sustained threat level triggers embassy evacuations and mass departure of expat workforce. Dubai economy faces severe disruption.',
+        nextMoves:[
+            {side:'uae',move:'NCEMA orders non-essential expat departure, activates evacuation flights',prob:40,
+             thenResponses:[
+                {side:'us',move:'Military-assisted evacuation of 50,000+ US citizens via Al Dhafra',prob:85},
+                {side:'iran',move:'Declares safe corridor for civilian flights if US military stands down',prob:30},
+            ]},
+            {side:'us',move:'State Dept issues Level 4 Do Not Travel for entire Gulf region',prob:55,
+             thenResponses:[
+                {side:'uae',move:'DXB operates evacuation-only flights, all tourism suspended',prob:80},
+                {side:'saudi',move:'Offers to absorb Gulf evacuees, opens borders',prob:70},
+            ]},
+            {side:'uae',move:'Activates emergency food and water reserves for remaining residents',prob:75,
+             thenResponses:[
+                {side:'iran',move:'Threatens further strikes on supply chain infrastructure',prob:35},
+                {side:'us',move:'Humanitarian supply airlift from Diego Garcia and Djibouti bases',prob:65},
+            ]},
+        ]
+    },
+];
+
+const RISK_STYLE={high:{bg:'rgba(198,40,40,.08)',border:'rgba(198,40,40,.25)',color:'var(--dot-alert)',label:'HIGH RISK'},medium:{bg:'rgba(230,81,0,.06)',border:'rgba(230,81,0,.2)',color:'var(--dot-moving)',label:'MODERATE'},low:{bg:'rgba(46,125,50,.06)',border:'rgba(46,125,50,.2)',color:'var(--dot-safe)',label:'LOWER RISK'}};
+const PROB_COLOR=(p)=>p>=70?'var(--dot-safe)':p>=40?'var(--dot-moving)':'var(--dot-alert)';
+
+// ═══════════════════════════════════════════════════════════════
+// INTEL TAB — Strategic Scenarios + Live Alerts
+// ═══════════════════════════════════════════════════════════════
+function IntelTab({alerts}){
+    const [section,setSection]=useState('scenarios'); // 'scenarios' | 'alerts'
+    const [openScenario,setOpenScenario]=useState('s1');
+    const [openMove,setOpenMove]=useState(null);
+
+    const newsItems=alerts.length>0?alerts:NEWS_FALLBACK;
+    const sections=[{key:'scenarios',label:'What Happens Next'},{key:'alerts',label:'Live Alerts'}];
+
+    return(
+        <div style={{display:'flex',flexDirection:'column',gap:0}}>
+            {/* Section Toggle */}
+            <div style={{display:'flex',gap:0,marginBottom:14,borderRadius:8,overflow:'hidden',border:'1px solid var(--border)'}}>
+                {sections.map(s=>(
+                    <button key={s.key} onClick={()=>setSection(s.key)} style={{
+                        flex:1,padding:'9px 0',fontSize:11,fontWeight:section===s.key?700:500,
+                        background:section===s.key?'var(--text)':'transparent',
+                        color:section===s.key?'var(--bg)':'var(--text3)',
+                        border:'none',cursor:'pointer',letterSpacing:.5
+                    }}>{s.label}</button>
+                ))}
+            </div>
+
+            {/* ═══ STRATEGIC SCENARIOS ═══ */}
+            {section==='scenarios'&&(
+                <div>
+                    <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:2,marginBottom:12}}>
+                        Strategic Outlook — Likely Next Moves
+                    </div>
+
+                    {SCENARIO_DATA.map(sc=>{
+                        const risk=RISK_STYLE[sc.risk]||RISK_STYLE.medium;
+                        const isOpen=openScenario===sc.id;
+                        return(
+                            <div key={sc.id} style={{marginBottom:10,border:'1px solid '+(isOpen?risk.border:'var(--border)'),borderRadius:12,overflow:'hidden',background:isOpen?risk.bg:'transparent',transition:'all .2s'}}>
+                                {/* Scenario Header */}
+                                <div onClick={()=>setOpenScenario(isOpen?null:sc.id)} style={{padding:'12px 14px',cursor:'pointer'}}>
+                                    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:6}}>
+                                        <span className="mono" style={{fontSize:9,fontWeight:700,color:risk.color,letterSpacing:1}}>{risk.label}</span>
+                                        <span className="mono" style={{fontSize:9,color:'var(--text3)'}}>{sc.timeframe}</span>
+                                    </div>
+                                    <div style={{fontSize:14,fontWeight:700,color:'var(--text)',lineHeight:1.3,marginBottom:4}}>{sc.title}</div>
+                                    <div style={{fontSize:12,color:'var(--text2)',lineHeight:1.5}}>{sc.summary}</div>
+                                </div>
+
+                                {/* Expanded: Next Moves */}
+                                {isOpen&&(
+                                    <div style={{padding:'0 14px 14px'}}>
+                                        <div className="mono" style={{fontSize:8,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,marginBottom:10,paddingTop:6,borderTop:'1px solid var(--border)'}}>
+                                            Likely Next Moves
+                                        </div>
+
+                                        {sc.nextMoves.map((nm,ni)=>{
+                                            const side=SIDES[nm.side]||{name:'?',short:'?',color:'var(--text3)'};
+                                            const moveKey=sc.id+'-'+ni;
+                                            const moveOpen=openMove===moveKey;
+                                            return(
+                                                <div key={ni} style={{marginBottom:10}}>
+                                                    {/* The Move */}
+                                                    <div onClick={()=>setOpenMove(moveOpen?null:moveKey)}
+                                                        style={{display:'flex',gap:10,padding:'10px 12px',border:'1px solid var(--border)',borderRadius:10,cursor:'pointer',background:moveOpen?'rgba(0,0,0,.03)':'var(--bg)',transition:'background .15s'}}>
+                                                        <div style={{flexShrink:0,width:36,height:36,borderRadius:8,background:side.color,display:'flex',alignItems:'center',justifyContent:'center'}}>
+                                                            <span className="mono" style={{fontSize:9,fontWeight:800,color:'#fff',letterSpacing:.5}}>{side.short}</span>
+                                                        </div>
+                                                        <div style={{flex:1,minWidth:0}}>
+                                                            <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:3}}>
+                                                                <span style={{fontSize:12,fontWeight:700,color:'var(--text)'}}>{side.name}</span>
+                                                                <span className="mono" style={{fontSize:10,fontWeight:700,color:PROB_COLOR(nm.prob)}}>{nm.prob}%</span>
+                                                            </div>
+                                                            <div style={{fontSize:12,color:'var(--text2)',lineHeight:1.4}}>{nm.move}</div>
+                                                        </div>
+                                                        <div style={{flexShrink:0,alignSelf:'center',fontSize:11,color:'var(--text3)',transform:moveOpen?'rotate(90deg)':'none',transition:'transform .15s'}}>&#9654;</div>
+                                                    </div>
+
+                                                    {/* Then Responses (chain reaction) */}
+                                                    {moveOpen&&nm.thenResponses&&(
+                                                        <div style={{marginLeft:18,borderLeft:'2px solid var(--border)',paddingLeft:14,marginTop:6}}>
+                                                            <div className="mono" style={{fontSize:8,color:'var(--text3)',letterSpacing:1,marginBottom:6}}>THEN LIKELY...</div>
+                                                            {nm.thenResponses.map((tr,tri)=>{
+                                                                const rSide=SIDES[tr.side]||{name:'?',short:'?',color:'var(--text3)'};
+                                                                return(
+                                                                    <div key={tri} style={{display:'flex',gap:8,alignItems:'flex-start',padding:'7px 0',borderBottom:tri<nm.thenResponses.length-1?'1px solid var(--border2)':'none'}}>
+                                                                        <div style={{flexShrink:0,width:26,height:26,borderRadius:6,background:rSide.color,display:'flex',alignItems:'center',justifyContent:'center'}}>
+                                                                            <span className="mono" style={{fontSize:7,fontWeight:800,color:'#fff'}}>{rSide.short}</span>
+                                                                        </div>
+                                                                        <div style={{flex:1,minWidth:0}}>
+                                                                            <div style={{fontSize:11,color:'var(--text2)',lineHeight:1.4}}>{tr.move}</div>
+                                                                        </div>
+                                                                        <div style={{flexShrink:0,width:40,textAlign:'right'}}>
+                                                                            <div className="mono" style={{fontSize:10,fontWeight:700,color:PROB_COLOR(tr.prob)}}>{tr.prob}%</div>
+                                                                            <div style={{height:2,background:'var(--bar-track)',borderRadius:1,marginTop:3}}>
+                                                                                <div style={{width:tr.prob+'%',height:'100%',background:PROB_COLOR(tr.prob),borderRadius:1}}/>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+
+                    <div style={{padding:'12px 0',textAlign:'center',fontSize:10,color:'var(--text3)',lineHeight:1.5}}>
+                        Scenarios are speculative analysis based on geopolitical patterns.<br/>
+                        Not predictions. Verify with official NCEMA and embassy guidance.
+                    </div>
+                </div>
+            )}
+
+            {/* ═══ ALERTS ═══ */}
+            {section==='alerts'&&(
+                <div>
+                    <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:2,marginBottom:10}}>Live Alerts</div>
+                    {newsItems.length===0&&(
+                        <div style={{textAlign:'center',padding:'30px 0',color:'var(--text3)',fontSize:12}}>
+                            Loading alerts from WAM, Al Jazeera, BBC, NYT...
+                        </div>
+                    )}
+                    {newsItems.map((a,i)=>(
+                        <div key={i} style={{borderBottom:'1px solid var(--border)',padding:'12px 0'}}>
+                            <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:4}}>
+                                <span className="mono" style={{fontSize:10,fontWeight:700,color:a.tag==='BREAKING'?'var(--dot-alert)':a.tag==='ALERT'?'var(--dot-moving)':'var(--text)'}}>{a.tag}</span>
+                                {a.source&&<span className="mono" style={{fontSize:9,color:'var(--text3)',background:'rgba(0,0,0,.05)',padding:'1px 5px',borderRadius:3}}>{a.source}</span>}
+                                {a.time&&<span className="mono" style={{fontSize:10,color:'var(--text3)'}}>{a.time}</span>}
+                            </div>
+                            <div style={{fontSize:13,color:'var(--text2)',lineHeight:1.4}}>{a.text}</div>
+                        </div>
+                    ))}
+                    <div style={{padding:'16px 0',textAlign:'center',fontSize:11,color:'var(--text3)'}}>
+                        Sources: WAM, Al Jazeera, BBC, NYT Middle East
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SOS — with consular contacts by nationality
+// ═══════════════════════════════════════════════════════════════
+function SOSTab(){
+    const nat=localStorage.getItem('sw_nat')||'';
+    const embassy=EMBASSIES[nat]||null;
+    return(
+        <div style={{display:'flex',flexDirection:'column',gap:12,maxHeight:'calc(100vh - 160px)',overflowY:'auto'}}>
+            <div style={{border:'1px solid var(--border)',borderRadius:12,padding:16}}>
+                <div style={{fontWeight:700,color:'var(--text)',fontSize:14,marginBottom:6}}>Immediate Danger?</div>
+                <p style={{fontSize:13,color:'var(--text2)',lineHeight:1.5}}>Call <a href="tel:999" style={{color:'var(--text)',fontWeight:800,textDecoration:'underline'}}>999</a> now. Move to interior room, away from windows. Stay low.</p>
+            </div>
+
+            {embassy&&(
+                <div style={{border:'1px solid var(--border)',borderRadius:12,overflow:'hidden'}}>
+                    <div style={{padding:'12px 16px',fontWeight:700,fontSize:13,borderBottom:'1px solid var(--border)'}}>Your Embassy — {nat}</div>
+                    <a href={'tel:'+embassy.p.replace(/[^+\d]/g,'')} style={{display:'flex',justifyContent:'space-between',padding:'10px 16px',borderBottom:'1px solid var(--border)',textDecoration:'none',color:'inherit'}}>
+                        <span style={{fontSize:12,color:'var(--text2)'}}>{embassy.n}</span>
+                        <span className="mono" style={{fontSize:12,color:'var(--text)',fontWeight:600}}>{embassy.p}</span>
+                    </a>
+                    <a href={'tel:'+embassy.c.replace(/[^+\d]/g,'')} style={{display:'flex',justifyContent:'space-between',padding:'10px 16px',textDecoration:'none',color:'inherit'}}>
+                        <span style={{fontSize:12,color:'var(--text2)'}}>Emergency Consular Line</span>
+                        <span className="mono" style={{fontSize:12,color:'var(--text)',fontWeight:600}}>{embassy.c}</span>
+                    </a>
+                </div>
+            )}
+
+            <div style={{border:'1px solid var(--border)',borderRadius:12,overflow:'hidden'}}>
+                <div style={{padding:'12px 16px',fontWeight:700,fontSize:13,borderBottom:'1px solid var(--border)'}}>UAE Emergency Numbers</div>
+                {EMERGENCY.map((item,i)=>(
+                    <a key={i} href={`tel:${item.p.replace(/[^+\d]/g,'')}`} style={{display:'flex',justifyContent:'space-between',padding:'10px 16px',borderBottom:i<EMERGENCY.length-1?'1px solid var(--border)':'none',textDecoration:'none',color:'inherit'}}>
+                        <span style={{fontSize:12,color:'var(--text2)'}}>{item.n}</span>
+                        <span className="mono" style={{fontSize:12,color:'var(--text)',fontWeight:600}}>{item.p}</span>
+                    </a>
+                ))}
+            </div>
+
+            <div style={{border:'1px solid var(--border)',borderRadius:12,padding:16}}>
+                <div style={{fontWeight:700,fontSize:13,marginBottom:6}}>Shelter Guidelines</div>
+                <p style={{fontSize:12,color:'var(--text2)',lineHeight:1.6}}>Go to lowest floor or basement parking. Stay in interior rooms away from glass. Keep phone charged. Have water ready. Follow NCEMA (@ABORTNEWS on X) for official updates.</p>
+            </div>
+
+            <div style={{border:'1px solid var(--border)',borderRadius:12,overflow:'hidden'}}>
+                <div style={{padding:'12px 16px',fontWeight:700,fontSize:13,borderBottom:'1px solid var(--border)'}}>All Embassy Contacts</div>
+                {Object.entries(EMBASSIES).filter(([k])=>k!=='Other').map(([k,v],i,arr)=>(
+                    <a key={k} href={'tel:'+v.p.replace(/[^+\d]/g,'')} style={{display:'flex',justifyContent:'space-between',padding:'10px 16px',borderBottom:i<arr.length-1?'1px solid var(--border)':'none',textDecoration:'none',color:'inherit'}}>
+                        <span style={{fontSize:12,color:'var(--text2)'}}>{k}</span>
+                        <span className="mono" style={{fontSize:12,color:'var(--text)',fontWeight:600}}>{v.p}</span>
+                    </a>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════════
+function App(){
+    const [screen,setScreen]=useState('loading');
+    const [myName,setMyName]=useState('');
+    const [myUid,setMyUid]=useState('');
+    const [myCode,setMyCode]=useState('');
+    const [myStatus,setMyStatus]=useState('unknown');
+    const [myMental,setMyMental]=useState(3);
+    const [mySupplies,setMySupplies]=useState(3);
+    const [friends,setFriends]=useState([]);
+    const [myFriendCodes,setMyFriendCodes]=useState([]);
+    const [tab,setTab]=useState('home');
+    const [dmTarget,setDmTarget]=useState(null);
+    const [shareLoc,setShareLoc]=useState(localStorage.getItem('sw_loc')==='true');
+    const [note,setNote]=useState('');
+    const [showAdd,setShowAdd]=useState(false);
+    const [showProfile,setShowProfile]=useState(false);
+    const [expandedUid,setExpandedUid]=useState(null);
+    const [newsAlerts,setNewsAlerts]=useState([]);
+    const [checkInFeedback,setCheckInFeedback]=useState('');
+    const [myProfile,setMyProfile]=useState({});
+    const prevStatusRef=useRef({});
+    const locRef=useRef(null);
+
+    // ── Init ──
+    useEffect(()=>{
+        const n=localStorage.getItem('sw_name'),u=localStorage.getItem('sw_uid'),c=localStorage.getItem('sw_code');
+        if(n&&u&&c){setMyName(n);setMyUid(u);setMyCode(c);setScreen('main');}
+        else setScreen('onboard');
+    },[]);
+
+    // ── Load my profile from Supabase ──
+    useEffect(()=>{
+        if(!myUid)return;
+        const load=async()=>{
+            const {data}=await sb.from('users').select('uid,name,code,status,mental,supplies,nationality,blood_type,area,skills,medical_note').eq('uid',myUid).single();
+            if(data){
+                setMyProfile(data);
+                setMyStatus(data.status||'unknown');
+                setMyMental(data.mental||3);
+                setMySupplies(data.supplies||3);
+            }
+        };
+        load();
+    },[myUid]);
+
+    // ── Auto-expand alert ──
+    useEffect(()=>{
+        const ap=friends.find(f=>f.status==='need_help'&&f.uid!==myUid);
+        if(ap&&!expandedUid)setExpandedUid(ap.uid);
+    },[friends,myUid]);
+
+    // ── News — multi-source with fallback ──
+    useEffect(()=>{
+        const RSS_SOURCES=[
+            {url:'https://www.wam.ae/en/rss/all',name:'WAM'},
+            {url:'https://www.aljazeera.com/xml/rss/all.xml',name:'Al Jazeera'},
+            {url:'https://rss.nytimes.com/services/xml/rss/nyt/MiddleEast.xml',name:'NYT'},
+            {url:'https://feeds.bbci.co.uk/news/world/middle_east/rss.xml',name:'BBC'},
+        ];
+        const PROXIES=[
+            url=>'https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(url),
+            url=>'https://api.allorigins.win/get?url='+encodeURIComponent(url),
+            url=>'https://corsproxy.io/?'+encodeURIComponent(url),
+        ];
+        const CRISIS_RE=/uae|dubai|abu dhabi|missile|defense|defence|shelter|emergency|iran|military|strike|attack|ceasefire|evacuat|siren|bomb|intercept|conflict|gulf|tehran|houthi|drone/i;
+        const parseRss2json=(data)=>{
+            if(!data?.items)return null;
+            return data.items.slice(0,12).map(i=>({
+                tag:CRISIS_RE.test(i.title)?(/break/i.test(i.title)?'BREAKING':'ALERT'):'UPDATE',
+                text:i.title,
+                time:i.pubDate?new Date(i.pubDate).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''
+            }));
+        };
+        const parseXml=(xml)=>{
+            try{
+                const parser=new DOMParser();
+                const doc=parser.parseFromString(xml,'text/xml');
+                const items=[...doc.querySelectorAll('item')].slice(0,12);
+                return items.map(el=>{
+                    const title=el.querySelector('title')?.textContent||'';
+                    const pubDate=el.querySelector('pubDate')?.textContent||'';
+                    return {
+                        tag:CRISIS_RE.test(title)?(/break/i.test(title)?'BREAKING':'ALERT'):'UPDATE',
+                        text:title,
+                        time:pubDate?new Date(pubDate).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''
+                    };
+                });
+            }catch(e){return null;}
+        };
+
+        const fetchNews=async()=>{
+            let allItems=[];
+            for(const src of RSS_SOURCES){
+                if(allItems.length>=10)break;
+                for(const proxy of PROXIES){
+                    try{
+                        const ctrl=new AbortController();const tmr=setTimeout(()=>ctrl.abort(),6000);
+                        const res=await fetch(proxy(src.url),{signal:ctrl.signal});clearTimeout(tmr);
+                        const ct=res.headers.get('content-type')||'';
+                        let items=null;
+                        if(ct.includes('json')){
+                            const data=await res.json();
+                            // allorigins wraps in {contents:...}
+                            if(data.contents){items=parseXml(data.contents);}
+                            else{items=parseRss2json(data);}
+                        } else {
+                            const text=await res.text();
+                            items=parseXml(text);
+                        }
+                        if(items&&items.length>0){
+                            items.forEach(it=>it.source=src.name);
+                            allItems=[...allItems,...items];
+                            break; // got this source, move to next
+                        }
+                    }catch(e){continue;}
+                }
+            }
+            if(allItems.length>0){
+                // Prioritize crisis-related items at top
+                const crisis=allItems.filter(i=>i.tag==='BREAKING'||i.tag==='ALERT');
+                const other=allItems.filter(i=>i.tag==='UPDATE');
+                const sorted=[...crisis,...other].slice(0,12);
+                setNewsAlerts(sorted);
+            }
+        };
+        fetchNews();const iv=setInterval(fetchNews,90000);return()=>clearInterval(iv);
+    },[]);
+
+    // ── Friend codes ──
+    const loadFriendCodes=useCallback(async()=>{
+        if(!myCode)return;
+        const {data}=await sb.from('friendships').select('friend_code').eq('user_code',myCode);
+        if(data)setMyFriendCodes(data.map(d=>d.friend_code));
+    },[myCode]);
+
+    // ── Friends — select only needed columns ──
+    const FRIEND_COLS='uid,name,code,status,mental,supplies,last_checkin,message,area,nationality,blood_type,skills,medical_note,lat,lng,online';
+    const loadFriends=useCallback(async()=>{
+        if(!myCode)return;
+        const codes=[myCode,...myFriendCodes];
+        const {data}=await sb.from('users').select(FRIEND_COLS).in('code',codes);
+        if(data){
+            const prev=prevStatusRef.current;
+            data.forEach(u=>{if(u.uid!==myUid&&u.status==='need_help'&&prev[u.uid]!=='need_help')playAlert();prev[u.uid]=u.status;});
+            prevStatusRef.current=prev;setFriends(data);
+            const me=data.find(u=>u.uid===myUid);
+            if(me){setMyStatus(me.status||'unknown');setMyMental(me.mental||3);setMySupplies(me.supplies||3);}
+        }
+    },[myCode,myFriendCodes,myUid]);
+
+    // ── Realtime subscriptions — debounced to prevent storm ──
+    const rtTimerRef=useRef(null);
+    const debouncedLoadFriends=useCallback(()=>{
+        if(rtTimerRef.current)clearTimeout(rtTimerRef.current);
+        rtTimerRef.current=setTimeout(()=>loadFriends(),1500); // coalesce rapid changes
+    },[loadFriends]);
+
+    useEffect(()=>{if(screen!=='main'||!myCode)return;loadFriendCodes();
+        const ch=sb.channel('friendships-rt').on('postgres_changes',{event:'*',schema:'public',table:'friendships'},()=>loadFriendCodes()).subscribe();
+        return()=>{sb.removeChannel(ch);};
+    },[screen,myCode,loadFriendCodes]);
+
+    useEffect(()=>{if(screen!=='main')return;loadFriends();
+        const ch=sb.channel('users-rt').on('postgres_changes',{event:'*',schema:'public',table:'users'},debouncedLoadFriends).subscribe();
+        // Poll every 60s as backup (not 10s — realtime handles the fast updates)
+        const iv=setInterval(loadFriends,60000);return()=>{sb.removeChannel(ch);clearInterval(iv);};
+    },[screen,myFriendCodes,loadFriends,debouncedLoadFriends]);
+
+    // ── Location — throttled writes ──
+    const lastLocRef=useRef(0);
+    useEffect(()=>{if(screen!=='main'||!myUid)return;
+        if(shareLoc&&navigator.geolocation){locRef.current=navigator.geolocation.watchPosition(pos=>{
+            const now=Date.now();if(now-lastLocRef.current<15000)return; // max 1 write per 15s
+            lastLocRef.current=now;
+            sb.from('users').update({lat:pos.coords.latitude,lng:pos.coords.longitude}).eq('uid',myUid);
+        },err=>console.warn(err),{enableHighAccuracy:false,maximumAge:30000,timeout:10000});}
+        return()=>{if(locRef.current!=null)navigator.geolocation.clearWatch(locRef.current);};
+    },[shareLoc,myUid,screen]);
+
+    // ── Heartbeat — every 2 min instead of 30s (1000 users = 8 writes/sec vs 33) ──
+    useEffect(()=>{if(screen!=='main'||!myUid)return;
+        const beat=()=>sb.from('users').update({last_seen:Date.now(),online:true}).eq('uid',myUid);
+        beat();const iv=setInterval(beat,120000);return()=>clearInterval(iv);
+    },[myUid,screen]);
+
+    // ── Staged check-in: user selects everything, then taps "Update Status" ──
+    const [pendingStatus,setPendingStatus]=useState(null);
+    const [pendingMental,setPendingMental]=useState(null);
+    const [pendingSupplies,setPendingSupplies]=useState(null);
+    const [isSubmitting,setIsSubmitting]=useState(false);
+    const hasPending=pendingStatus!==null||pendingMental!==null||pendingSupplies!==null||note.trim()!=='';
+
+    const submitCheckIn=useCallback(async()=>{
+        if(!myUid)return;
+        setIsSubmitting(true);
+        const finalStatus=pendingStatus||myStatus;
+        const finalMental=pendingMental??myMental;
+        const finalSupplies=pendingSupplies??mySupplies;
+
+        // Try full upsert first (with new columns), fall back to core-only if columns don't exist yet
+        let error;
+        const fullPayload={uid:myUid,name:myName,code:myCode,status:finalStatus,mental:finalMental,supplies:finalSupplies,last_checkin:Date.now(),message:note||null,online:true};
+        const corePayload={uid:myUid,name:myName,code:myCode,status:finalStatus,last_checkin:Date.now(),message:note||null,online:true};
+
+        const res1=await sb.from('users').upsert(fullPayload,{onConflict:'uid'});
+        if(res1.error){
+            console.warn('Full upsert failed, trying core-only:',res1.error.message);
+            const res2=await sb.from('users').upsert(corePayload,{onConflict:'uid'});
+            error=res2.error;
+        } else {
+            error=null;
+        }
+
+        setIsSubmitting(false);
+        if(error){
+            console.error('Check-in failed:',error);
+            setCheckInFeedback('Failed: '+(error.message||'check connection'));
+            setTimeout(()=>setCheckInFeedback(''),4000);
+            return;
+        }
+        setMyStatus(finalStatus);setMyMental(finalMental);setMySupplies(finalSupplies);
+        setPendingStatus(null);setPendingMental(null);setPendingSupplies(null);
+        setCheckInFeedback('Status updated ✓');setTimeout(()=>setCheckInFeedback(''),2500);
+        try{navigator.vibrate?.(40);}catch(e){}
+    },[myUid,myCode,note,myName,myStatus,myMental,mySupplies,pendingStatus,pendingMental,pendingSupplies]);
+
+    // ── Add friend ──
+    const addFriend=useCallback(async(code)=>{
+        const {data:user}=await sb.from('users').select('uid,code').eq('code',code).single();
+        if(!user)return false;
+        await sb.from('friendships').upsert({user_code:myCode,friend_code:code},{onConflict:'user_code,friend_code'});
+        await sb.from('friendships').upsert({user_code:code,friend_code:myCode},{onConflict:'user_code,friend_code'});
+        await loadFriendCodes();return true;
+    },[myCode,loadFriendCodes]);
+
+    const toggleLoc=()=>{const n=!shareLoc;setShareLoc(n);localStorage.setItem('sw_loc',n);if(!n&&myUid)sb.from('users').update({lat:null,lng:null}).eq('uid',myUid);};
+
+    // ── Stats ──
+    const sorted=useMemo(()=>{
+        const order={need_help:0,evacuating:1,sheltering:2,safe:3,unknown:4};
+        return[...friends].sort((a,b)=>(order[a.status]??5)-(order[b.status]??5));
+    },[friends]);
+    const total=friends.length;
+    const safeN=friends.filter(m=>m.status==='safe').length;
+    const helpN=friends.filter(m=>m.status==='need_help').length;
+    const shelterN=friends.filter(m=>m.status==='sheltering').length;
+    const evacN=friends.filter(m=>m.status==='evacuating').length;
+    const [,tick]=useState(0);
+    useEffect(()=>{const t=setInterval(()=>tick(n=>n+1),15000);return()=>clearInterval(t);},[]);
+
+    if(screen==='loading')return<div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center'}}><span style={{fontSize:18,fontWeight:700}}>sawa</span></div>;
+    if(screen==='onboard')return<OnboardScreen onJoin={(n,u,c)=>{setMyName(n);setMyUid(u);setMyCode(c);setScreen('main');}}/>;
+
+    const tabItems=[
+        {key:'home',label:'People'},
+        {key:'chat',label:'Chat'},
+        {key:'intel',label:'Intel'},
+        {key:'sos',label:'SOS'},
+    ];
+
+    return(
+        <div style={{minHeight:'100vh',display:'flex',flexDirection:'column'}}>
+            <NewsTicker alerts={newsAlerts}/>
+
+            {/* HEADER */}
+            <div style={{padding:'10px 16px',display:'flex',alignItems:'center',justifyContent:'space-between',borderBottom:'1px solid var(--border)'}}>
+                <div style={{display:'flex',alignItems:'center',gap:10}}>
+                    <div style={{fontSize:22,fontWeight:900,letterSpacing:-1,color:'var(--text)',cursor:'pointer'}} onClick={()=>setShowProfile(true)}>sawa</div>
+                    <div className="mono" style={{fontSize:10,color:'var(--text3)',borderLeft:'1px solid var(--border)',paddingLeft:10}}>
+                        {total} <span style={{display:'inline-block',width:5,height:5,borderRadius:'50%',background:'var(--dot-safe)',marginLeft:2,animation:'pulse 2s infinite'}}/>
+                    </div>
+                </div>
+                <div style={{display:'flex',gap:6}}>
+                    {helpN>0&&<div className="mono" style={{fontSize:10,padding:'5px 10px',borderRadius:6,fontWeight:700,color:'var(--dot-alert)'}}>{helpN} ALERT</div>}
+                    <button onClick={()=>setShowProfile(true)} style={{border:'1px solid var(--border)',borderRadius:6,padding:'5px 8px',fontSize:11,fontWeight:600,color:'var(--text2)',background:'transparent',cursor:'pointer'}}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    </button>
+                    <button onClick={()=>setShowAdd(true)} style={{border:'1px solid var(--border)',borderRadius:6,padding:'5px 10px',fontSize:11,fontWeight:600,color:'var(--text2)',background:'transparent',cursor:'pointer'}}>+ Add</button>
+                </div>
+            </div>
+
+            {/* METRICS */}
+            <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',borderBottom:'1px solid var(--border)'}}>
+                {[{n:safeN,l:'Safe',d:'var(--dot-safe)'},{n:shelterN,l:'Shelter',d:'var(--dot-shelter)'},{n:helpN,l:'Alert',d:'var(--dot-alert)'},{n:evacN,l:'Moving',d:'var(--dot-moving)'}].map((m,i)=>(
+                    <div key={m.l} style={{padding:12,textAlign:'center',borderRight:i<3?'1px solid var(--border)':'none'}}>
+                        <div className="mono" style={{fontSize:24,fontWeight:700}}>{m.n}</div>
+                        <div className="mono" style={{fontSize:8,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,marginTop:2}}>{m.l}</div>
+                        <div style={{width:6,height:6,borderRadius:'50%',background:m.d,margin:'3px auto 0'}}/>
+                    </div>
+                ))}
+            </div>
+
+            {/* TABS */}
+            <div style={{display:'flex',borderBottom:'1px solid var(--border)',overflowX:'auto'}}>
+                {tabItems.map(t=>(
+                    <button key={t.key} onClick={()=>{setTab(t.key);if(t.key!=='chat')setDmTarget(null);}} style={{flex:'0 0 auto',padding:'10px 12px',textAlign:'center',fontSize:11,fontWeight:tab===t.key?700:600,whiteSpace:'nowrap',
+                        color:tab===t.key?'var(--text)':'var(--text3)',borderBottom:tab===t.key?'2px solid var(--text)':'2px solid transparent',
+                        background:'transparent',border:'none',borderBottomStyle:'solid',cursor:'pointer'}}>{t.label}</button>
+                ))}
+            </div>
+
+            {/* CONTENT */}
+            <div style={{flex:1,overflowY:'auto',padding:'0 16px'}}>
+                {tab==='home'&&(
+                    <div className="fade-up">
+                        <div style={{padding:'14px 0',borderBottom:'1px solid var(--border)'}}>
+                            <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:2,marginBottom:10}}>Check In</div>
+
+                            {/* Step 1: Pick your status */}
+                            <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:6}}>
+                                {['safe','sheltering','need_help','evacuating'].map(k=>{
+                                    const s=ST[k];const displayStatus=pendingStatus||myStatus;const on=displayStatus===k;
+                                    return <button key={k} onClick={()=>setPendingStatus(k)} style={{padding:'10px 4px',borderRadius:8,
+                                        border:on?'1.5px solid var(--text)':'1px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'center',gap:4,
+                                        background:'transparent',color:on?'var(--text)':'var(--text3)',cursor:'pointer',fontSize:11,fontWeight:on?700:600}}>
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d={s.icon}/></svg>
+                                        {s.label}
+                                    </button>;
+                                })}
+                            </div>
+
+                            {/* Step 2: Adjust mental + supplies (staged locally) */}
+                            <div style={{marginTop:12}}>
+                                <div className="slider-row">
+                                    <span className="mono" style={{fontSize:9,color:'var(--text3)',width:60}}>MENTAL</span>
+                                    <input type="range" min="1" max="5" value={pendingMental??myMental} onChange={e=>setPendingMental(+e.target.value)}/>
+                                    <span className="mono" style={{fontSize:9,color:'var(--text2)',width:55,textAlign:'right'}}>{MENTAL_LABELS[(pendingMental??myMental)-1]}</span>
+                                </div>
+                                <div className="slider-row">
+                                    <span className="mono" style={{fontSize:9,color:'var(--text3)',width:60}}>SUPPLIES</span>
+                                    <input type="range" min="1" max="5" value={pendingSupplies??mySupplies} onChange={e=>setPendingSupplies(+e.target.value)}/>
+                                    <span className="mono" style={{fontSize:9,color:'var(--text2)',width:55,textAlign:'right'}}>{SUPPLY_LABELS[(pendingSupplies??mySupplies)-1]}</span>
+                                </div>
+                            </div>
+
+                            {/* Step 3: Optional note + location */}
+                            <div style={{display:'flex',gap:8,marginTop:8}}>
+                                <input style={{flex:1,background:'rgba(0,0,0,.05)',border:'1px solid var(--border)',borderRadius:8,padding:'8px 12px',fontSize:12,color:'var(--text)'}}
+                                    placeholder="Add a note... (optional)" value={note} onChange={e=>setNote(e.target.value)} onKeyDown={e=>e.key==='Enter'&&submitCheckIn()}/>
+                                <button onClick={toggleLoc} style={{padding:'8px 10px',borderRadius:8,fontSize:11,fontWeight:600,cursor:'pointer',border:'1px solid var(--border)',background:shareLoc?'rgba(0,0,0,.08)':'transparent',color:'var(--text2)'}}>
+                                    📍{shareLoc?' On':''}
+                                </button>
+                            </div>
+
+                            {/* Step 4: EXPLICIT UPDATE BUTTON */}
+                            <button onClick={submitCheckIn} disabled={isSubmitting} style={{width:'100%',marginTop:12,background:'var(--text)',color:'var(--bg)',fontWeight:800,padding:'12px 0',borderRadius:10,border:'none',fontSize:14,cursor:'pointer',letterSpacing:.5,opacity:isSubmitting?.6:1}}>
+                                {isSubmitting?'Updating...':'Update Status'}
+                            </button>
+                            {checkInFeedback&&<div className="mono" style={{fontSize:10,fontWeight:600,marginTop:6,color:checkInFeedback.includes('Failed')?'var(--dot-alert)':'var(--dot-safe)',textAlign:'center'}}>{checkInFeedback}</div>}
+                        </div>
+
+                        <div style={{padding:'14px 0'}}>
+                            <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:2,marginBottom:12}}>People · {total}</div>
+                            {sorted.map(f=>
+                                <PersonRow key={f.uid} person={f} isYou={f.uid===myUid} expanded={expandedUid===f.uid} onToggle={()=>setExpandedUid(expandedUid===f.uid?null:f.uid)} onMessage={uid=>{setDmTarget(uid);setTab('chat');}}/>
+                            )}
+                            {total<=1&&(
+                                <button onClick={()=>setShowAdd(true)} style={{width:'100%',padding:20,borderRadius:8,border:'1px dashed var(--border)',background:'transparent',color:'var(--text3)',cursor:'pointer',fontSize:13,fontWeight:600}}>
+                                    + Invite your first friend
+                                </button>
+                            )}
+                        </div>
+
+                        <div style={{textAlign:'center',padding:'16px 0',borderTop:'1px solid var(--border)'}}>
+                            <div className="mono" style={{fontSize:9,color:'var(--text3)',textTransform:'uppercase',letterSpacing:1.5,marginBottom:6}}>Your Code</div>
+                            <div className="mono" style={{fontSize:22,fontWeight:700,letterSpacing:6,color:'var(--text)'}}>{myCode}</div>
+                            <p style={{fontSize:11,color:'var(--text3)',marginTop:4,marginBottom:10}}>Share this link so friends can join</p>
+                            <button onClick={async()=>{
+                                const url=appUrl()+'?ref='+myCode;
+                                const msg="I'm on Sawa — check in so I know you're safe!\n\nJoin here: "+url;
+                                try{await navigator.share({title:'Sawa',text:msg,url})}catch(e){navigator.clipboard?.writeText(msg);}
+                            }} style={{background:'var(--text)',color:'var(--bg)',border:'none',borderRadius:8,padding:'10px 24px',fontWeight:700,fontSize:13,cursor:'pointer'}}>
+                                Invite Friends
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {tab==='chat'&&<div style={{padding:'12px 0'}}><ChatTab myUid={myUid} myName={myName} friends={friends} initialChat={dmTarget}/></div>}
+                {tab==='intel'&&<div style={{padding:'12px 0'}}><IntelTab alerts={newsAlerts}/></div>}
+                {tab==='sos'&&<div style={{padding:'12px 0'}}><SOSTab/></div>}
+            </div>
+
+            <AddFriendSheet show={showAdd} onClose={()=>setShowAdd(false)} onAdd={addFriend} myCode={myCode}/>
+            <ProfileSheet show={showProfile} onClose={()=>setShowProfile(false)} myUid={myUid} profile={myProfile} onSave={u=>setMyProfile(p=>({...p,...u}))}/>
+        </div>
+    );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
