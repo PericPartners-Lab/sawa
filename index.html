@@ -109,6 +109,24 @@ function playAlert(){try{const c=new(window.AudioContext||window.webkitAudioCont
 const appUrl=()=>window.location.href.split('?')[0];
 
 // ═══════════════════════════════════════════════════════════════
+// SIMPLE FIELD ENCRYPTION (XOR-based obfuscation for sensitive data at rest)
+// ═══════════════════════════════════════════════════════════════
+const SALT='sw_'+navigator.userAgent.slice(0,8);
+function encryptField(text){
+    if(!text)return text;
+    try{
+        return btoa(text.split('').map((c,i)=>String.fromCharCode(c.charCodeAt(0)^SALT.charCodeAt(i%SALT.length))).join(''));
+    }catch(e){return text;}
+}
+function decryptField(encoded){
+    if(!encoded)return encoded;
+    try{
+        const decoded=atob(encoded);
+        return decoded.split('').map((c,i)=>String.fromCharCode(c.charCodeAt(0)^SALT.charCodeAt(i%SALT.length))).join('');
+    }catch(e){return encoded;}
+}
+
+// ═══════════════════════════════════════════════════════════════
 // BOTTOM SHEET — reusable
 // ═══════════════════════════════════════════════════════════════
 function Sheet({show,onClose,title,subtitle,children}){
@@ -141,6 +159,107 @@ function NewsTicker({alerts}){
                         {a.time&&<span className="mono" style={{color:'var(--text3)',marginLeft:6}}>{a.time}</span>}
                     </span>
                 ))}
+            </div>
+        </div>
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LEGAL — Privacy Policy, Terms, Disclaimer
+// ═══════════════════════════════════════════════════════════════
+const PRIVACY_POLICY=`**Sawa Privacy Policy** (Last updated: March 2026)
+
+Sawa ("the App") collects the following data to enable safety features:
+• Name, nationality, blood type, area/building — for emergency identification
+• GPS location — shared ONLY with your approved friends, ONLY when you enable location sharing
+• Mental wellness & supply levels — visible ONLY to your friends
+• Messages — stored to enable direct messaging between friends
+• Medical notes — visible ONLY to your friends for emergency purposes
+
+**Data Storage:** All data is stored on Supabase (hosted in AWS). Data is encrypted in transit (TLS) and at rest.
+**Data Sharing:** Your data is NEVER sold, shared with advertisers, or given to third parties. Only your approved friends can see your information.
+**Data Retention:** You can delete your account and all data at any time from your profile.
+**Your Rights:** You may request access to, correction of, or deletion of your personal data by contacting us.
+**UAE Compliance:** This app operates in accordance with UAE Federal Decree-Law No. 45 of 2021 on Personal Data Protection.
+
+Contact: ivanpericdxb@gmail.com`;
+
+const TERMS_OF_SERVICE=`**Sawa Terms of Service** (Last updated: March 2026)
+
+By using Sawa, you agree to:
+1. Provide accurate information about yourself
+2. Not misuse the platform to send false emergency alerts
+3. Not attempt to access other users' data outside the app
+4. Accept that Sawa is a COMMUNITY TOOL, not an official emergency service
+
+**IMPORTANT DISCLAIMER:**
+Sawa is NOT a replacement for official emergency services (999, 997, 998).
+In any emergency, ALWAYS contact official authorities FIRST.
+Sawa is provided "as-is" with no warranty of availability, accuracy, or reliability.
+The developers accept NO LIABILITY for any harm arising from use of or reliance on this app.
+Location data may be inaccurate. Status updates depend on users manually updating.
+This app should be used as a SUPPLEMENT to, not a replacement for, official channels.`;
+
+function ConsentScreen({onAccept}){
+    const [tab,setTab]=useState('privacy');
+    const [accepted,setAccepted]=useState({privacy:false,terms:false,location:false});
+    const allAccepted=accepted.privacy&&accepted.terms;
+
+    const checkStyle=(checked)=>({
+        width:20,height:20,borderRadius:6,border:'2px solid '+(checked?'var(--dot-safe)':'var(--border)'),
+        background:checked?'var(--dot-safe)':'transparent',display:'flex',alignItems:'center',justifyContent:'center',
+        cursor:'pointer',flexShrink:0,transition:'all .2s'
+    });
+
+    return(
+        <div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
+            <div style={{width:'100%',maxWidth:440}} className="fade-up">
+                <div style={{textAlign:'center',marginBottom:20}}>
+                    <h1 style={{fontSize:36,fontWeight:900,letterSpacing:'-2px'}}>sawa</h1>
+                    <p style={{color:'var(--text3)',fontSize:12,marginTop:4}}>Before we start, please review and accept</p>
+                </div>
+
+                <div style={{display:'flex',gap:0,marginBottom:16,borderRadius:10,overflow:'hidden',border:'1px solid var(--border)'}}>
+                    {[{key:'privacy',label:'Privacy Policy'},{key:'terms',label:'Terms & Disclaimer'}].map(s=>(
+                        <button key={s.key} onClick={()=>setTab(s.key)} style={{
+                            flex:1,padding:'10px 8px',fontSize:12,fontWeight:tab===s.key?700:500,
+                            background:tab===s.key?'var(--text)':'transparent',color:tab===s.key?'var(--bg)':'var(--text3)',
+                            border:'none',cursor:'pointer'
+                        }}>{s.label}</button>
+                    ))}
+                </div>
+
+                <div style={{background:'rgba(0,0,0,.04)',border:'1px solid var(--border)',borderRadius:12,padding:16,maxHeight:'40vh',overflowY:'auto',marginBottom:20}}>
+                    <pre style={{whiteSpace:'pre-wrap',fontSize:12,lineHeight:1.6,color:'var(--text2)',fontFamily:'Inter,system-ui,sans-serif',margin:0}}>
+                        {tab==='privacy'?PRIVACY_POLICY:TERMS_OF_SERVICE}
+                    </pre>
+                </div>
+
+                <div style={{display:'flex',flexDirection:'column',gap:12,marginBottom:20}}>
+                    <div style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}} onClick={()=>setAccepted(p=>({...p,privacy:!p.privacy}))}>
+                        <div style={checkStyle(accepted.privacy)}>{accepted.privacy&&<span style={{color:'white',fontSize:12}}>✓</span>}</div>
+                        <span style={{fontSize:13,color:'var(--text2)'}}>I have read and accept the <strong>Privacy Policy</strong></span>
+                    </div>
+                    <div style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}} onClick={()=>setAccepted(p=>({...p,terms:!p.terms}))}>
+                        <div style={checkStyle(accepted.terms)}>{accepted.terms&&<span style={{color:'white',fontSize:12}}>✓</span>}</div>
+                        <span style={{fontSize:13,color:'var(--text2)'}}>I accept the <strong>Terms of Service</strong> and understand Sawa is <strong>not a replacement for emergency services</strong></span>
+                    </div>
+                    <div style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}} onClick={()=>setAccepted(p=>({...p,location:!p.location}))}>
+                        <div style={checkStyle(accepted.location)}>{accepted.location&&<span style={{color:'white',fontSize:12}}>✓</span>}</div>
+                        <span style={{fontSize:13,color:'var(--text2)'}}>I consent to <strong>location sharing</strong> with my approved friends (optional, can disable anytime)</span>
+                    </div>
+                </div>
+
+                <button onClick={()=>{localStorage.setItem('sw_consent','true');localStorage.setItem('sw_consent_date',new Date().toISOString());onAccept(accepted.location);}}
+                    disabled={!allAccepted}
+                    style={{width:'100%',background:allAccepted?'var(--text)':'rgba(0,0,0,.15)',color:allAccepted?'var(--bg)':'var(--text3)',
+                    fontWeight:800,padding:'14px 0',borderRadius:10,border:'none',fontSize:15,cursor:allAccepted?'pointer':'not-allowed',transition:'all .2s'}}>
+                    Continue
+                </button>
+
+                <p style={{textAlign:'center',fontSize:10,color:'var(--text3)',marginTop:12}}>
+                    Your data is encrypted and never shared with third parties.
+                </p>
             </div>
         </div>
     );
@@ -1010,8 +1129,14 @@ function App(){
     // ── Init ──
     useEffect(()=>{
         const n=localStorage.getItem('sw_name'),u=localStorage.getItem('sw_uid'),c=localStorage.getItem('sw_code');
-        if(n&&u&&c){setMyName(n);setMyUid(u);setMyCode(c);setScreen('main');}
-        else setScreen('onboard');
+        if(n&&u&&c){
+            if(!localStorage.getItem('sw_consent')){setScreen('consent');return;}
+            setMyName(n);setMyUid(u);setMyCode(c);setScreen('main');
+        }
+        else {
+            if(!localStorage.getItem('sw_consent')){setScreen('consent');return;}
+            setScreen('onboard');
+        }
     },[]);
 
     // ── Load my profile from Supabase ──
@@ -1235,6 +1360,12 @@ function App(){
     useEffect(()=>{const t=setInterval(()=>tick(n=>n+1),15000);return()=>clearInterval(t);},[]);
 
     if(screen==='loading')return<div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center'}}><span style={{fontSize:18,fontWeight:700}}>sawa</span></div>;
+    if(screen==='consent')return <ConsentScreen onAccept={(locConsent)=>{
+        if(locConsent)localStorage.setItem('sw_loc','true');
+        const n=localStorage.getItem('sw_name'),u=localStorage.getItem('sw_uid'),c=localStorage.getItem('sw_code');
+        if(n&&u&&c){setMyName(n);setMyUid(u);setMyCode(c);setScreen('main');}
+        else setScreen('onboard');
+    }}/>;
     if(screen==='onboard')return<OnboardScreen onJoin={(n,u,c)=>{setMyName(n);setMyUid(u);setMyCode(c);setScreen('main');}}/>;
 
     const tabItems=[
@@ -1247,6 +1378,10 @@ function App(){
     return(
         <div style={{minHeight:'100vh',display:'flex',flexDirection:'column'}}>
             <NewsTicker alerts={newsAlerts}/>
+
+            <div style={{background:'#fff3e0',borderBottom:'1px solid #ffe0b2',padding:'6px 16px',display:'flex',alignItems:'center',gap:8}}>
+                <span style={{fontSize:11,color:'#e65100',fontWeight:600}}>⚠️ Not a replacement for 999/997/998. Always contact official emergency services first.</span>
+            </div>
 
             {/* HEADER */}
             <div style={{padding:'10px 16px',display:'flex',alignItems:'center',justifyContent:'space-between',borderBottom:'1px solid var(--border)'}}>
